@@ -175,9 +175,15 @@ class DocumentProcessor:
         }
         
         if self.enable_ocr:
-            text = pytesseract.image_to_string(image)
-            metadata["ocr_enabled"] = True
-            metadata["words"] = len(text.split())
+            try:
+                text = pytesseract.image_to_string(image)
+                metadata["ocr_enabled"] = True
+                metadata["words"] = len(text.split())
+            except Exception as e:
+                text = f"[OCR Error: {str(e)}]"
+                metadata["ocr_enabled"] = False
+                metadata["ocr_error"] = str(e)
+                metadata["note"] = "OCR failed. Tesseract may not be installed."
         else:
             text = ""
             metadata["ocr_enabled"] = False
