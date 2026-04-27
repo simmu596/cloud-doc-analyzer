@@ -11,27 +11,47 @@ from PIL import Image
 from .utils import logger
 
 # Optional OCR
+OCR_AVAILABLE = False
+TESSERACT_PATH = None
+
 try:
     import pytesseract
-    # Configure tesseract path for different environments
-    if os.path.exists('/usr/bin/tesseract'):
-        pytesseract.pytesseract.tesseract_cmd = '/usr/bin/tesseract'
-    elif os.path.exists('/usr/local/bin/tesseract'):
-        pytesseract.pytesseract.tesseract_cmd = '/usr/local/bin/tesseract'
-    elif os.name == 'nt':
-        # Windows - try common locations
-        windows_paths = [
+    
+    # Try to find tesseract executable
+    possible_paths = []
+    
+    if os.name == 'nt':  # Windows
+        possible_paths = [
             r'C:\Program Files\Tesseract-OCR\tesseract.exe',
             r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
         ]
-        for path in windows_paths:
-            if os.path.exists(path):
-                pytesseract.pytesseract.tesseract_cmd = path
-                break
-    OCR_AVAILABLE = True
+    else:  # Linux/Mac
+        possible_paths = [
+            '/usr/bin/tesseract',
+            '/usr/local/bin/tesseract',
+            '/opt/homebrew/bin/tesseract',
+        ]
+    
+    # Check if any path exists
+    for path in possible_paths:
+        if os.path.exists(path):
+            pytesseract.pytesseract.tesseract_cmd = path
+            TESSERACT_PATH = path
+            break
+    
+    # Test if tesseract actually works
+    if TESSERACT_PATH:
+        try:
+            pytesseract.get_tesseract_version()
+            OCR_AVAILABLE = True
+            logger.info(f"Tesseract OCR enabled: {TESSERACT_PATH}")
+        except Exception:
+            logger.warning("Tesseract found but not working properly")
+    else:
+        logger.warning("Tesseract not found in standard locations")
+        
 except ImportError:
-    OCR_AVAILABLE = False
-    logger.warning("pytesseract not available. OCR disabled.")
+    logger.warning("pytesseract not installed. OCR disabled.")
 
 # Optional PDF
 try:
@@ -174,20 +194,23 @@ class DocumentProcessor:
             "mode": image.mode,
         }
         
-        if self.enable_ocr:
+        if self.enable_ocr and OCR_AVAILABLE:
             try:
                 text = pytesseract.image_to_string(image)
                 metadata["ocr_enabled"] = True
                 metadata["words"] = len(text.split())
             except Exception as e:
-                text = f"[OCR Error: {str(e)}]"
+                text = ""
                 metadata["ocr_enabled"] = False
                 metadata["ocr_error"] = str(e)
-                metadata["note"] = "OCR failed. Tesseract may not be installed."
+                metadata["note"] = f"OCR failed: {str(e)}"
         else:
             text = ""
             metadata["ocr_enabled"] = False
-            metadata["note"] = "OCR not available. Install pytesseract and Tesseract-OCR engine."
+            if not OCR_AVAILABLE:
+                metadata["note"] = "OCR not available. Install Tesseract-OCR: https://github.com/UB-Mannheim/tesseract/wiki"
+            else:
+                metadata["note"] = "OCR disabled in settings"
         
         return text, metadata
     
