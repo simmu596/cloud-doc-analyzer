@@ -13,6 +13,21 @@ from .utils import logger
 # Optional OCR
 try:
     import pytesseract
+    # Configure tesseract path for different environments
+    if os.path.exists('/usr/bin/tesseract'):
+        pytesseract.pytesseract.tesseract_cmd = '/usr/bin/tesseract'
+    elif os.path.exists('/usr/local/bin/tesseract'):
+        pytesseract.pytesseract.tesseract_cmd = '/usr/local/bin/tesseract'
+    elif os.name == 'nt':
+        # Windows - try common locations
+        windows_paths = [
+            r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+            r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
+        ]
+        for path in windows_paths:
+            if os.path.exists(path):
+                pytesseract.pytesseract.tesseract_cmd = path
+                break
     OCR_AVAILABLE = True
 except ImportError:
     OCR_AVAILABLE = False
