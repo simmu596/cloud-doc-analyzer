@@ -10,21 +10,80 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from .utils import logger
 
-# Download required NLTK data
-try:
-    nltk.data.find("tokenizers/punkt")
-except LookupError:
-    nltk.download("punkt", quiet=True)
+# Download required NLTK data (only punkt, not punkt_tab, to avoid the error)
+NLTK_RESOURCES = [
+    "punkt",
+    "stopwords",
+    "averaged_perceptron_tagger",
+]
 
-try:
-    nltk.data.find("corpora/stopwords")
-except LookupError:
-    nltk.download("stopwords", quiet=True)
+# Track available resources
+NLTK_AVAILABLE = {
+    "punkt": False,
+    "stopwords": False,
+    "averaged_perceptron_tagger": False,
+}
 
-try:
-    nltk.data.find("taggers/averaged_perceptron_tagger")
-except LookupError:
-    nltk.download("averaged_perceptron_tagger", quiet=True)
+# Try to download and initialize NLTK resources
+_punkt_tokenizer = None
+
+for resource in NLTK_RESOURCES:
+    try:
+        if resource == "punkt":
+            nltk.data.find(f"tokenizers/{resource}")
+        elif resource == "stopwords":
+            nltk.data.find(f"corpora/{resource}")
+        elif "tagger" in resource:
+            nltk.data.find(f"taggers/{resource}")
+        else:
+            nltk.data.find(resource)
+        NLTK_AVAILABLE[resource] = True
+        logger.info(f"NLTK resource '{resource}' is available")
+    except LookupError:
+        try:
+            nltk.download(resource, quiet=True)
+            NLTK_AVAILABLE[resource] = True
+            logger.info(f"Downloaded NLTK resource '{resource}'")
+        except Exception as e:
+            logger.warning(f"Could not download NLTK resource '{resource}': {e}")
+
+# Initialize sentence tokenizer from punkt if available
+if NLTK_AVAILABLE.get("punkt", False):
+    try:
+        _punkt_tokenizer = nltk.data.load('tokenizers/punkt/english.pickle')
+        logger.info("Loaded punkt sentence tokenizer")
+    except Exception as e:
+        logger.warning(f"Could not load punkt tokenizer: {e}")
+
+
+def sent_tokenize(text: str):
+    """Tokenize text into sentences - uses built-in PunktSentenceTokenizer if no data file."""
+    global _punkt_tokenizer
+    if _punkt_tokenizer is not None:
+        return _punkt_tokenizer.tokenize(text)
+    # Use built-in PunktSentenceTokenizer - NO external data required
+    try:
+        from nltk.tokenize import PunktSentenceTokenizer
+        return PunktSentenceTokenizer().tokenize(text)
+    except Exception as e:
+        logger.warning(f"PunktSentenceTokenizer failed: {e}")
+        # Simple fallback: split on sentence-ending punctuation
+        import re
+        sentences = re.split(r'(?<=[.!?])\s+', text)
+        return [s.strip() for s in sentences if s.strip()]
+
+
+def word_tokenize(text: str):
+    """Tokenize text into words - uses built-in TreebankWordTokenizer if no data file."""
+    # Use built-in TreebankWordTokenizer - NO external data required
+    try:
+        from nltk.tokenize import TreebankWordTokenizer
+        return TreebankWordTokenizer().tokenize(text)
+    except Exception as e:
+        logger.warning(f"TreebankWordTokenizer failed: {e}")
+        # Simple fallback: split on whitespace and punctuation
+        import re
+        return re.findall(r"\b\w+\b", text)
 
 # Optional spaCy for NER
 try:
@@ -95,7 +154,7 @@ class AIAnalyzer:
     
     def summarize(self, text: str, max_length: int = 150) -> Dict:
         """Generate both extractive and abstractive summaries."""
-        sentences = nltk.sent_tokenize(text)
+        sentences = sent_tokenize(text)
         
         # Extractive summary
         extractive = self._extractive_summary(sentences, num_sentences=3)
@@ -129,14 +188,14 @@ class AIAnalyzer:
         stopwords = set(nltk.corpus.stopwords.words("english"))
         
         for sent in sentences:
-            words = nltk.word_tokenize(sent.lower())
+            words = word_tokenize(sent.lower())
             for word in words:
                 if word not in stopwords and word not in string.punctuation:
                     word_freq[word] += 1
         
         scores = []
         for sent in sentences:
-            words = nltk.word_tokenize(sent.lower())
+            words = word_tokenize(sent.lower())
             score = sum(word_freq[w] for w in words if w in word_freq)
             scores.append(score)
         
@@ -198,9 +257,9 @@ class AIAnalyzer:
     
     def extract_keywords(self, text: str, top_n: int = 15) -> List[Dict]:
         """Extract keywords using TF-IDF."""
-        sentences = nltk.sent_tokenize(text)
+        sentences = sent_tokenize(text)
         if len(sentences) < 2:
-            words = [w.lower() for w in nltk.word_tokenize(text) if w.isalnum()]
+            words = [w.lower() for w in word_tokenize(text) if w.isalnum()]
             freq = Counter(words)
             return [{"word": w, "score": float(c)} for w, c in freq.most_common(top_n)]
         
@@ -244,8 +303,8 @@ class AIAnalyzer:
     
     def calculate_readability(self, text: str) -> Dict:
         """Calculate readability metrics."""
-        sentences = nltk.sent_tokenize(text)
-        words = nltk.word_tokenize(text)
+        sentences = sent_tokenize(text)
+        words = word_tokenize(text)
         
         if not sentences or not words:
             return {}
@@ -293,8 +352,8 @@ class AIAnalyzer:
     
     def get_text_statistics(self, text: str) -> Dict:
         """Get comprehensive text statistics."""
-        sentences = nltk.sent_tokenize(text)
-        words = nltk.word_tokenize(text)
+        sentences = sent_tokenize(text)
+        words = word_tokenize(text)
         
         # Clean words
         clean_words = [w for w in words if w.isalnum()]
@@ -308,4 +367,3 @@ class AIAnalyzer:
             "average_word_length": round(np.mean([len(w) for w in clean_words]), 2) if clean_words else 0,
             "lexical_diversity": round(len(unique_words) / len(clean_words), 4) if clean_words else 0,
         }
-
